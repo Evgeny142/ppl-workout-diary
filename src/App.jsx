@@ -27,7 +27,13 @@ function RestTimer({ exercise, endTime, setEndTime }) {
       setNow(currentTime)
       if (currentTime < endTime) return
       window.clearInterval(interval)
-      if (currentTime - endTime < 2000) navigator.vibrate?.([200, 100, 200])
+      if (currentTime - endTime < 2000) {
+        try {
+          if (localStorage.getItem('ppl-rest-alert') === String(endTime)) return
+          localStorage.setItem('ppl-rest-alert', String(endTime))
+        } catch { /* Vibration is best effort. */ }
+        navigator.vibrate?.([200, 100, 200])
+      }
     }
 
     const interval = window.setInterval(tick, 200)
@@ -357,6 +363,7 @@ export default function App() {
       return false
     }
     setPreferences(next)
+    setNotice(null)
     if (index !== exerciseIndex) select(day, index)
     return true
   }
@@ -417,7 +424,7 @@ export default function App() {
       return
     }
 
-    const replacingProgram = imported.program && Object.values(program).some(items => items.length > 0)
+    const replacingProgram = imported.program && (Object.values(program).some(items => items.length > 0) || Object.keys(preferences.overrides).length > 0 || Object.keys(preferences.order).length > 0)
     if (workouts.length > 0 || replacingProgram) {
       const question = imported.program ?
         'Заменить текущие записи и настройки упражнений данными из этой копии?' :
