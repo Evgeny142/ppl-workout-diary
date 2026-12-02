@@ -512,3 +512,33 @@ button[aria-current="true"] .exercise-number { background: var(--accent); color:
   .log-card { order: 3; }
   .timer-ring { width: 118px; margin: 12px auto; }
 }
+
+
+/* Compact controls for recording sets without opening the keyboard. */
+.quick-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.quick-controls .weight-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.quick-controls .button { min-height: 44px; padding-inline: 5px; }
+.step-choice { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: .8125rem; color: var(--muted); }
+.step-choice select { color: var(--text); background: var(--surface-raised); border: 1px solid var(--border); border-radius: 6px; min-height: 36px; font: inherit; padding: 4px 8px; }
+.timer-adjust { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 10px 0; }
+.timer-adjust .button { padding-inline: 5px; min-height: 44px; }
+.previous-sets { list-style: none; padding: 0; margin: 8px 0 0; }
+.previous-sets li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 7px 0; border-top: 1px solid var(--border); font-size: .875rem; }
+.previous-sets li > span { color: var(--muted); }
+.history-date { font-size: .875rem; color: var(--muted); margin: 18px 0 0; }
+.result-edit { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; background: transparent; padding: 5px 0; text-align: right; min-height: 44px; }
+.result-edit small { color: var(--accent-light); font-weight: 500; }
+.edit-set { grid-column: 1 / -1; padding: 12px 0 3px; }
+.edit-set input { height: 44px; font-size: 1rem; }
+.page-notice { margin-bottom: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; color: var(--positive); font-size: .875rem; }
+.page-notice.error { color: var(--accent-light); }
+@media (max-width: 740px) {
+  .desk-main, .desk-aside { display: contents; }
+  .desk-columns { display: flex; flex-direction: column; }
+  .desk-columns > * { width: 100%; }
+  .entry-card { order: 0; }
+  .timer-card { order: 1; }
+  .previous-card { order: 2; }
+  .log-card { order: 3; }
+  .timer-ring { width: 108px; margin: 12px auto; }
+}
