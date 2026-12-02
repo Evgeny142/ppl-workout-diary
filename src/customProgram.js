@@ -71,12 +71,22 @@ function displayExercise({ name, sets, reps, restMax, base }) {
   }
 }
 
-export function exercisesForDay(day, custom = []) {
+export function exercisesForDay(day, custom = [], preferences = {}) {
   const currentAlternatives = new Map(custom.filter(exercise => exercise.active)
     .map(exercise => [exercise.base, exercise]))
   const base = PROGRAM[day].map(exercise => {
     const alternative = currentAlternatives.get(exercise.name)
     return alternative ? displayExercise(alternative) : { ...exercise, base: exercise.name }
   })
-  return [...base, ...custom.filter(exercise => exercise.base === null).map(displayExercise)]
+  const items = [...base, ...custom.filter(exercise => exercise.base === null).map(displayExercise)]
+  const order = preferences.order?.[day] ?? []
+  const overrides = preferences.overrides?.[day] ?? {}
+  const slot = exercise => exercise.base ?? exercise.name
+  const positions = new Map(order.map((name, index) => [name, index]))
+  return items
+    .map(exercise => {
+      const override = Object.hasOwn(overrides, exercise.name) ? overrides[exercise.name] : null
+      return override ? { ...exercise, ...displayExercise({ ...override, name: exercise.name, base: exercise.base }) } : exercise
+    })
+    .sort((a, b) => (positions.get(slot(a)) ?? Infinity) - (positions.get(slot(b)) ?? Infinity))
 }
