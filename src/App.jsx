@@ -9,6 +9,18 @@ const dayNames = Object.keys(PROGRAM)
 const numberFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
 const dayFormat = new Intl.DateTimeFormat('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })
 
+function UiIcon({ name }) {
+  const paths = {
+    settings: <><circle cx="12" cy="12" r="3" /><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2" /></>,
+    more: <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>,
+    timer: <><circle cx="12" cy="13" r="8" /><path d="M12 9v4l3 2M9 2h6m-3 0v3" /></>,
+    edit: <><path d="m15 5 4 4M4 20l5-1L20 8l-4-4L5 15z" /></>,
+    left: <path d="m15 6-6 6 6 6" />,
+    right: <path d="m9 6 6 6-6 6" />
+  }
+  return <svg className="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>
+}
+
 function SetResult({ set }) {
   return <strong>{numberFormat.format(Number(set.weight))} кг <span>×</span> {set.reps}</strong>
 }
@@ -50,22 +62,17 @@ function RestTimer({ exercise, endTime, setEndTime }) {
   const clock = [Math.floor(left / 60), left % 60].map(value => String(value).padStart(2, '0')).join(':')
 
   return (
-    <section className="card timer-card" aria-label="Таймер отдыха">
-      <h3>Таймер отдыха</h3>
-      <div className={`timer-ring ${elapsed ? 'elapsed' : ''}`} style={{ '--rest': `${Math.min(100, left / exercise.restMax * 100)}%` }}>
-        <div className="timer-face">
-          <span className="timer-clock" role="timer">{clock}</span>
-          <span className="timer-caption" role="status">{elapsed ? 'Время вышло' : 'Мин / сек'}</span>
-        </div>
+    <section className={`inline-timer ${elapsed ? 'elapsed' : ''}`} aria-label="Таймер отдыха">
+      <div className="timer-top">
+        <div className="timer-label"><UiIcon name="timer" /><div><h3>Отдых</h3><span className="timer-caption" role="status">{elapsed ? 'Время вышло' : running ? 'Идёт отсчёт' : 'Готов к запуску'}</span></div></div>
+        <span className="timer-clock" role="timer">{clock}</span>
       </div>
-      <div className="timer-adjust">
+      <div className="timer-track" aria-hidden="true"><span style={{ width: `${Math.min(100, left / exercise.restMax * 100)}%` }} /></div>
+      <div className="timer-controls">
         <button type="button" className="button subtle" disabled={!running} onClick={() => setEndTime(Math.max(Date.now(), endTime - 15000))}>−15 сек</button>
+        <button type="button" className="button secondary timer-button" onClick={toggle}>{running ? 'Стоп' : 'Начать'}</button>
         <button type="button" className="button subtle" disabled={!running} onClick={() => setEndTime(endTime + 15000)}>+15 сек</button>
       </div>
-      <button type="button" className="button secondary timer-button" onClick={toggle}>
-        <i className={running ? 'stop-icon' : 'play-icon'} aria-hidden="true" />
-        {running ? 'Остановить' : 'Начать отдых'}
-      </button>
     </section>
   )
 }
@@ -122,7 +129,7 @@ function SetLog({ current, previous, onDelete, onEdit }) {
                 ) : (
                   <>
                     <span>Подход {group.length - index}</span>
-                    <button type="button" className="button result-edit" onClick={() => setEditing(set.id)} aria-label="Редактировать подход"><SetResult set={set} /><small>Изм.</small></button>
+                    <button type="button" className="button result-edit" onClick={() => setEditing(set.id)} aria-label="Редактировать подход"><SetResult set={set} /><UiIcon name="edit" /></button>
                     {!showHistory && <button type="button" className="delete-button" onClick={() => { if (window.confirm('Удалить подход?')) onDelete(set.id) }} aria-label="Удалить подход">×</button>}
                   </>
                 )}
@@ -136,7 +143,7 @@ function SetLog({ current, previous, onDelete, onEdit }) {
   )
 }
 
-function ExerciseDesk({ exercise, day, workouts, session, isLast, onAdd, onDelete, onEdit, onPrevious, onNext, onVariants, onRemove, onSettings, step, onStep, endTime, setEndTime }) {
+function ExerciseDesk({ exercise, day, workouts, session, isLast, index, total, onAdd, onDelete, onEdit, onPrevious, onNext, onVariants, onRemove, onSettings, step, endTime, setEndTime }) {
   const sets = workouts.filter(set => set.day === day && set.exercise === exercise.name)
   const current = sets.filter(set => set.session === session)
   const previous = sets.filter(set => set.session !== session)
@@ -171,29 +178,33 @@ function ExerciseDesk({ exercise, day, workouts, session, isLast, onAdd, onDelet
   }
 
   return (
-    <div className="desk">
-      <section className="card exercise-title">
+    <div className="desk desk-compact">
+      <section className="card work-card">
+        <div className="exercise-title">
         <div className="exercise-title-row">
-          <div>
+          <div className="exercise-name">
+            <p className="eyebrow">Упражнение {index + 1} из {total}</p>
             <h2>{exercise.name}</h2>
             {exercise.base && exercise.base !== exercise.name && <p className="exercise-alternative">Вариант для «{exercise.base}»</p>}
           </div>
-          <button type="button" className="button secondary exercise-action" onClick={onSettings}>Настроить</button>
-          {exercise.base ? (
-            <button type="button" className="button secondary exercise-action" aria-haspopup="dialog" onClick={onVariants}>Варианты</button>
-          ) : (
-            <button type="button" className="button secondary exercise-action" onClick={onRemove}>Убрать из дня</button>
-          )}
+          <details className="action-menu">
+            <summary aria-label="Действия с упражнением"><UiIcon name="more" /></summary>
+            <div className="menu-panel">
+              <button type="button" onClick={event => { event.currentTarget.closest('details').open = false; onSettings() }}>Настроить</button>
+              {exercise.base ? (
+                <button type="button" onClick={event => { event.currentTarget.closest('details').open = false; onVariants() }}>Варианты</button>
+              ) : (
+                <button type="button" onClick={event => { event.currentTarget.closest('details').open = false; onRemove() }}>Убрать из дня</button>
+              )}
+            </div>
+          </details>
         </div>
         <div className="exercise-target">
           <span><b>{exercise.target}</b> · подходы × повторения</span>
-          <span>Отдых <b>{exercise.rest}</b></span>
+          <span><UiIcon name="timer" /> <b>{exercise.rest}</b></span>
         </div>
-      </section>
-
-      <div className="desk-columns">
-        <div className="desk-main">
-          <section className="card entry-card">
+        </div>
+          <section className="entry-card">
             <div className="entry-heading">
               <h3>Записать подход</h3>
               <span className={canAdvance ? 'complete' : ''} aria-live="polite">{current.length} / {count}</span>
@@ -223,29 +234,24 @@ function ExerciseDesk({ exercise, day, workouts, session, isLast, onAdd, onDelet
                   <button className="button subtle" type="button" aria-label="Увеличить повторения" onClick={() => setReps((Number(reps) || 0) + 1)}>+1</button>
                 </div>
               </div>
-              <label className="step-choice">Шаг веса <select value={step} onChange={event => onStep(Number(event.target.value))}>{WEIGHT_STEPS.map(value => <option key={value} value={value}>{numberFormat.format(value)} кг</option>)}</select></label>
-              <button className="button primary add-button" type="submit"><span aria-hidden="true">+</span> Добавить подход</button>
+              <button className="button primary add-button" type="submit"><span aria-hidden="true">+</span> Записать подход</button>
             </form>
-            <button type="button" className="button secondary next-button" disabled={!canAdvance} onClick={onNext}>
-              {isLast ? 'Завершить тренировку' : 'Следующее упражнение'}
-            </button>
-            {onPrevious && (
-              <button type="button" className="button previous-button" onClick={onPrevious}>Предыдущее упражнение</button>
-            )}
+            <RestTimer exercise={exercise} endTime={endTime} setEndTime={setEndTime} />
+            <div className="exercise-navigation">
+              {onPrevious && <button type="button" className="button secondary previous-button" onClick={onPrevious} aria-label="Предыдущее упражнение"><UiIcon name="left" /></button>}
+              <button type="button" className="button secondary next-button" disabled={!canAdvance} onClick={onNext}>{isLast ? 'Завершить тренировку' : 'Следующее упражнение'}<UiIcon name="right" /></button>
+            </div>
           </section>
-          <SetLog current={current} previous={previous} onDelete={onDelete} onEdit={onEdit} />
-        </div>
-
-        <aside className="desk-aside">
-          <RestTimer exercise={exercise} endTime={endTime} setEndTime={setEndTime} />
+        </section>
+        <aside className="workout-results">
           <section className="card previous-card">
-            <h3>Прошлый результат</h3>
+            <h3>Прошлая тренировка</h3>
             {previousSession.length ? (
               <><p>{previousSession[0].date}</p><ol className="previous-sets">{[...previousSession].reverse().map((set, index) => <li key={set.id}><span>{index + 1}.</span><SetResult set={set} /></li>)}</ol></>
             ) : <p>Здесь будет результат прошлой тренировки.</p>}
           </section>
+          <SetLog current={current} previous={previous} onDelete={onDelete} onEdit={onEdit} />
         </aside>
-      </div>
     </div>
   )
 }
@@ -462,13 +468,26 @@ export default function App() {
             <span className="brand-mark"><img src="/pwa-192x192.png" alt="" width="24" height="24" /></span>
             <span><b>PPL</b> Дневник</span>
           </div>
-          <span className="local-label"><i aria-hidden="true" /> Локальное хранение</span>
+          <details className="action-menu diary-menu">
+            <summary aria-label="Настройки дневника"><UiIcon name="settings" /></summary>
+            <div className="menu-panel settings-panel">
+              <h2>Настройки дневника</h2>
+              <label className="step-choice">Шаг веса <select value={preferences.step} onChange={event => updatePreferences({ ...preferences, step: Number(event.target.value) })}>{WEIGHT_STEPS.map(value => <option key={value} value={value}>{numberFormat.format(value)} кг</option>)}</select></label>
+              <h3>Резервная копия</h3>
+              <p>Записи хранятся на этом устройстве.</p>
+              <div className="backup-actions">
+                <button type="button" className="button secondary" onClick={() => downloadBackup(workouts, program, preferences, sessions)}>Скачать</button>
+                <button type="button" className="button secondary" onClick={event => { event.currentTarget.closest('details').open = false; fileInput.current?.click() }}>Загрузить</button>
+              </div>
+            </div>
+          </details>
+          <input type="file" accept=".json,application/json" hidden ref={fileInput} onChange={importData} />
         </div>
       </header>
 
       <main className="shell">
         <div className="page-intro">
-          <h1>Дневник тренировок</h1>
+          <h1>Тренировка</h1>
           <time className="today">{dayFormat.format(new Date())}</time>
         </div>
 
@@ -481,18 +500,23 @@ export default function App() {
           ))}
         </nav>
 
+        <section className="workout-progress" aria-label="Прогресс тренировки">
+          <div className="progress-caption"><span>Прогресс тренировки</span><strong>{completed.filter(Boolean).length} / {exercises.length}</strong></div>
+          <div className="workout-progress-track" aria-hidden="true">{completed.map((done, index) => <span key={index} className={done ? 'done' : ''} />)}</div>
+        </section>
         {notice && <p className={`notice page-notice ${notice.error ? 'error' : ''}`} role="status">{notice.message}</p>}
         <div className="workout-layout">
           <aside className="workout-sidebar">
             <nav className={`card program-card ${listOpen ? 'is-open' : ''}`} aria-label="Упражнения">
               <div className="program-head">
                 <h2>Упражнения</h2>
-                <span title="Выполнено упражнений">{completed.filter(Boolean).length} / {exercises.length}</span>
+                <span>{exercises.length}</span>
               </div>
-              <button type="button" className="mobile-program-heading" aria-expanded={listOpen} aria-controls="exercise-list" onClick={() => setListOpen(open => !open)}>
+              <button type="button" className="mobile-program-heading" aria-expanded={listOpen} aria-controls="program-content" onClick={() => setListOpen(open => !open)}>
                 <span>Упражнения</span><span>{exerciseIndex + 1} / {exercises.length}<i aria-hidden="true" /></span>
               </button>
-              <ol className="exercise-list" id="exercise-list">
+              <div className="program-content" id="program-content">
+              <ol className="exercise-list">
                 {exercises.map((exercise, index) => (
                   <li key={exercise.base ?? exercise.name}>
                     <button type="button" onClick={() => select(day, index)} aria-current={index === exerciseIndex ? 'true' : undefined}>
@@ -505,17 +529,9 @@ export default function App() {
               <div className="program-actions">
                 <button type="button" className="button secondary" aria-haspopup="dialog" onClick={() => setEditor('add')}>Добавить упражнение</button>
               </div>
-            </nav>
-            <section className="card backup-card">
-              <h2>Резервная копия</h2>
-              <p>Перенесите записи и настройки упражнений через JSON-файл.</p>
-              <div className="backup-actions">
-                <button type="button" className="button secondary" onClick={() => downloadBackup(workouts, program, preferences, sessions)}>Скачать</button>
-                <button type="button" className="button secondary" onClick={() => fileInput.current?.click()}>Загрузить</button>
-                <input type="file" accept=".json,application/json" hidden ref={fileInput} onChange={importData} />
               </div>
+            </nav>
 
-            </section>
           </aside>
 
           <ExerciseDesk
@@ -525,12 +541,13 @@ export default function App() {
             session={session}
             workouts={workouts}
             isLast={exerciseIndex === exercises.length - 1}
+            index={exerciseIndex}
+            total={exercises.length}
             onAdd={set => commit([set, ...workouts])}
             onDelete={id => commit(workouts.filter(set => set.id !== id))}
             onEdit={(id, patch) => commit(workouts.map(set => set.id === id ? { ...set, ...patch } : set))}
             onSettings={() => { setSettingsError(''); setEditor('settings') }}
             step={preferences.step}
-            onStep={step => updatePreferences({ ...preferences, step })}
             endTime={endTime}
             setEndTime={changeTimer}
             onPrevious={exerciseIndex > 0 ? () => select(day, exerciseIndex - 1) : undefined}
