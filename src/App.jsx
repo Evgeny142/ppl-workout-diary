@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { DAY_DESCRIPTIONS, PROGRAM, targetSets } from './program.js'
 import { chooseVariant, exercisesForDay, hasExerciseName, parseReps } from './customProgram.js'
-import { downloadBackup, parseBackup, readDiary, saveDiary, saveSelection, readTimer, saveTimer, WEIGHT_STEPS, normalizeSessions } from './diary.js'
+import { downloadBackup, parseBackup, DiaryDataError, readSelection, saveSelection, readTimer, saveTimer, WEIGHT_STEPS } from './diary.js'
+import { DiaryConflict, readDiary, writeDiary } from './diaryStore.js'
 import ProgramEditor from './ProgramEditor.jsx'
 import './App.css'
 
@@ -92,14 +93,13 @@ function SetLog({ current, previous, onDelete, onEdit }) {
   const [visible, setVisible] = useState(8)
   const [editing, setEditing] = useState(null)
   const groups = showHistory ? groupHistory(previous) : [current]
-  function edit(event, set) {
+  async function edit(event) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
     const weight = Number(fields.get('weight'))
     const reps = Number(fields.get('reps'))
     if (!Number.isFinite(weight) || weight < 0 || !Number.isInteger(reps) || reps < 1) return
-    onEdit(set.id, { weight: String(weight), reps: String(reps) })
-    setEditing(null)
+    if (await onEdit(editing, { weight: String(weight), reps: String(reps) })) setEditing(null)
   }
   return (
     <section className="card log-card">
@@ -115,8 +115,8 @@ function SetLog({ current, previous, onDelete, onEdit }) {
           <ul className="set-list">
             {group.slice(0, showHistory ? group.length : visible).map((set, index) => (
               <li key={set.id}>
-                {editing === set.id ? (
-                  <form className="edit-set" onSubmit={event => edit(event, set)}>
+                {editing?.id === set.id ? (
+                  <form className="edit-set" onSubmit={edit}>
                     <div className="field-grid">
                       <label>Вес, кг<input name="weight" type="number" min="0" step="0.01" inputMode="decimal" required defaultValue={set.weight} /></label>
                       <label>Повторения<input name="reps" type="number" min="1" step="1" inputMode="numeric" required defaultValue={set.reps} /></label>
@@ -129,7 +129,7 @@ function SetLog({ current, previous, onDelete, onEdit }) {
                 ) : (
                   <>
                     <span>Подход {group.length - index}</span>
-                    <button type="button" className="button result-edit" onClick={() => setEditing(set.id)} aria-label="Редактировать подход"><SetResult set={set} /><UiIcon name="edit" /></button>
+                    <button type="button" className="button result-edit" onClick={() => setEditing(set)} aria-label="Редактировать подход"><SetResult set={set} /><UiIcon name="edit" /></button>
                     {!showHistory && <button type="button" className="delete-button" onClick={() => { if (window.confirm('Удалить подход?')) onDelete(set.id) }} aria-label="Удалить подход">×</button>}
                   </>
                 )}
@@ -159,12 +159,12 @@ function ExerciseDesk({ exercise, day, workouts, session, isLast, index, total, 
     setWeight(Math.max(0, Number((value + amount).toFixed(2))))
   }
 
-  function addSet(event) {
+  async function addSet(event) {
     event.preventDefault()
     const kilos = Number(weight)
     const repetitions = Number(reps)
     if (weight === '' || !Number.isFinite(kilos) || kilos < 0 || !Number.isInteger(repetitions) || repetitions < 1) return
-    onAdd({
+    const saved = await onAdd({
       id: crypto.randomUUID(),
       day,
       exercise: exercise.name,
@@ -174,7 +174,7 @@ function ExerciseDesk({ exercise, day, workouts, session, isLast, index, total, 
       timestamp: Date.now(),
       session
     })
-    setEndTime(Date.now() + exercise.restMax * 1000)
+    if (saved) setEndTime(Date.now() + exercise.restMax * 1000)
   }
 
   return (
@@ -239,7 +239,7 @@ function ExerciseDesk({ exercise, day, workouts, session, isLast, index, total, 
             <RestTimer exercise={exercise} endTime={endTime} setEndTime={setEndTime} />
             <div className="exercise-navigation">
               {onPrevious && <button type="button" className="button secondary previous-button" onClick={onPrevious} aria-label="Предыдущее упражнение"><UiIcon name="left" /></button>}
-              <button type="button" className="button secondary next-button" disabled={!canAdvance} onClick={onNext}>{isLast ? 'Завершить тренировку' : 'Следующее упражнение'}<UiIcon name="right" /></button>
+              <button type="button" className="button secondary next-button" disabled={!canAdvance} onClick={() => onNext(Date.now())}>{isLast ? 'Завершить тренировку' : 'Следующее упражнение'}<UiIcon name="right" /></button>
             </div>
           </section>
         </section>
@@ -284,26 +284,22 @@ function ExerciseSettings({ exercise, index, count, onMove, onSubmit, onClose, e
   )
 }
 
-export default function App() {
-  const [initial] = useState(readDiary)
-  const [workouts, setWorkouts] = useState(initial.workouts)
-  const [sessions, setSessions] = useState(initial.sessions)
-  const [preferences, setPreferences] = useState(initial.preferences)
+export default function App({ initial }) {
+  const [diary, setDiary] = useState(initial)
+  const { workouts, sessions, preferences, program } = diary
   const [endTime, setEndTime] = useState(readTimer)
-  const [program, setProgram] = useState(initial.program)
-  const [day, setDay] = useState(dayNames.includes(initial.selection?.day) ? initial.selection.day : 'Push')
-  const [exerciseIndex, setExerciseIndex] = useState(() => {
-    const index = initial.selection?.index
-    return Number.isInteger(index) && index >= 0 && index < exercisesForDay(day, program[day], preferences).length ? index : 0
-  })
+  const [selection] = useState(readSelection)
+  const [day, setDay] = useState(dayNames.includes(selection?.day) ? selection.day : 'Push')
+  const [selectedIndex, setExerciseIndex] = useState(Number.isInteger(selection?.index) && selection.index >= 0 ? selection.index : 0)
   const [listOpen, setListOpen] = useState(false)
   const [editor, setEditor] = useState(null)
   const [settingsError, setSettingsError] = useState('')
-  const [notice, setNotice] = useState(initial.issue ? { message: initial.issue, error: true } : null)
+  const [notice, setNotice] = useState(null)
   const fileInput = useRef(null)
   const custom = program[day] ?? []
   const session = sessions[day]
   const exercises = exercisesForDay(day, custom, preferences)
+  const exerciseIndex = Math.min(selectedIndex, exercises.length - 1)
   const exercise = exercises[exerciseIndex]
   const base = editor === 'variants' ? PROGRAM[day].find(item => item.name === exercise.base) : null
   const activeWorkout = workouts.filter(set => set.session === session && set.day === day)
@@ -311,15 +307,54 @@ export default function App() {
     activeWorkout.filter(set => set.exercise === exercise.name).length >= targetSets(exercise)
   )
 
-  function commit(nextWorkouts, nextSessions = sessions) {
-    try {
-      saveDiary(nextWorkouts, initial.session, program, preferences, nextSessions)
-      setNotice(null)
-    } catch {
-      setNotice({ message: 'Браузер не сохранил изменения. Скачайте JSON, чтобы сохранить копию.', error: true })
+  const channel = useRef(null)
+  const saving = useRef(false)
+  useEffect(() => {
+    let active = true
+    async function refresh() {
+      try {
+        const latest = await readDiary()
+        if (active) setDiary(current => latest.revision > current.revision ? latest : current)
+      } catch {
+        if (active) setNotice({ message: 'Не удалось обновить дневник из хранилища.', error: true })
+      }
     }
-    setWorkouts(nextWorkouts)
-    setSessions(nextSessions)
+    const updates = typeof BroadcastChannel === 'function' ? new BroadcastChannel('ppl-diary-updates') : null
+    channel.current = updates
+    updates?.addEventListener('message', refresh)
+    window.addEventListener('focus', refresh)
+    void refresh()
+    return () => {
+      active = false
+      updates?.close()
+      channel.current = null
+      window.removeEventListener('focus', refresh)
+    }
+  }, [])
+
+  async function commit(action) {
+    if (saving.current) return null
+    saving.current = true
+    try {
+      const latest = await writeDiary(action, diary.revision)
+      setDiary(current => latest.revision >= current.revision ? latest : current)
+      setNotice(null)
+      try { channel.current?.postMessage(latest.revision) } catch { /* Other tabs also refresh on focus. */ }
+      return latest
+    } catch (error) {
+      let message = 'Браузер не сохранил изменения. Проверьте доступное место и повторите попытку.'
+      if (error instanceof DiaryConflict) {
+        message = error.message
+        try {
+          const latest = await readDiary()
+          setDiary(current => latest.revision >= current.revision ? latest : current)
+        } catch { /* Keep the last confirmed state. */ }
+      }
+      setNotice({ message, error: true })
+      return null
+    } finally {
+      saving.current = false
+    }
   }
 
   function select(nextDay, index) {
@@ -329,16 +364,9 @@ export default function App() {
     saveSelection({ day: nextDay, index })
   }
 
-  function updateDay(nextCustom, index = exerciseIndex) {
+  async function updateDay(nextCustom, index = exerciseIndex) {
     const nextProgram = { ...program, [day]: nextCustom }
-    try {
-      saveDiary(workouts, initial.session, nextProgram, preferences, sessions)
-    } catch {
-      return 'Браузер не сохранил программу. Проверьте доступ к локальному хранилищу.'
-    }
-
-    setProgram(nextProgram)
-    setNotice(null)
+    if (!await commit({ type: 'program', program: nextProgram })) return 'Не удалось сохранить программу.'
     if (index !== exerciseIndex) select(day, index)
     setEditor(null)
     return ''
@@ -350,9 +378,9 @@ export default function App() {
     return item.base ? updateDay(chooseVariant(items, item.base, item.name)) : updateDay(items, exercisesForDay(day, items, preferences).findIndex(exercise => exercise.name === item.name))
   }
 
-  function removeExercise() {
+  async function removeExercise() {
     if (!window.confirm(`Убрать «${exercise.name}» из дня ${day}? Записанные подходы сохранятся.`)) return
-    const error = updateDay(custom.filter(item => item.name !== exercise.name), Math.min(exerciseIndex, exercises.length - 2))
+    const error = await updateDay(custom.filter(item => item.name !== exercise.name), Math.min(exerciseIndex, exercises.length - 2))
     if (error) setNotice({ message: error, error: true })
   }
 
@@ -361,20 +389,13 @@ export default function App() {
     saveTimer(value)
   }
 
-  function updatePreferences(next, index = exerciseIndex) {
-    try {
-      saveDiary(workouts, initial.session, program, next, sessions)
-    } catch {
-      setNotice({ message: 'Не удалось сохранить настройки.', error: true })
-      return false
-    }
-    setPreferences(next)
-    setNotice(null)
+  async function updatePreferences(next, index = exerciseIndex) {
+    if (!await commit({ type: 'preferences', preferences: next })) return false
     if (index !== exerciseIndex) select(day, index)
     return true
   }
 
-  function configureExercise(event) {
+  async function configureExercise(event) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
     const reps = parseReps(String(fields.get('reps')))
@@ -386,19 +407,19 @@ export default function App() {
     const restMax = Number(fields.get('rest'))
     if (!Number.isInteger(sets) || sets < 1 || sets > 30 || !Number.isInteger(restMax) || restMax < 1 || restMax > 3600) return
     const next = { ...preferences, overrides: { ...preferences.overrides, [day]: { ...preferences.overrides[day], [exercise.name]: { sets, reps, restMax } } } }
-    if (updatePreferences(next)) setEditor(null)
+    if (await updatePreferences(next)) setEditor(null)
     else setSettingsError('Не удалось сохранить настройки.')
   }
 
-  function moveExercise(delta) {
+  async function moveExercise(delta) {
     const order = exercises.map(item => item.base ?? item.name)
     const nextIndex = exerciseIndex + delta
     if (nextIndex < 0 || nextIndex >= order.length) return
     ;[order[exerciseIndex], order[nextIndex]] = [order[nextIndex], order[exerciseIndex]]
-    if (!updatePreferences({ ...preferences, order: { ...preferences.order, [day]: order } }, nextIndex)) setSettingsError('Не удалось сохранить порядок.')
+    if (!await updatePreferences({ ...preferences, order: { ...preferences.order, [day]: order } }, nextIndex)) setSettingsError('Не удалось сохранить порядок.')
   }
 
-  function advance() {
+  async function advance(now) {
     if (exerciseIndex + 1 < exercises.length) {
       select(day, exerciseIndex + 1)
       return
@@ -411,7 +432,7 @@ export default function App() {
     }
     const nextDay = dayNames[(dayNames.indexOf(day) + 1) % dayNames.length]
     if (window.confirm(`Завершить тренировку ${day}? Следующая — ${nextDay}. Записи сохранятся в истории.`)) {
-      commit(workouts, { ...sessions, [day]: Math.max(Date.now(), session + 1) })
+      if (!await commit({ type: 'finish', day, session: Math.max(now, session + 1) })) return
       changeTimer(null)
       select(nextDay, 0)
     }
@@ -425,8 +446,8 @@ export default function App() {
     let imported
     try {
       imported = parseBackup(await file.text())
-    } catch {
-      setNotice({ message: 'Не удалось прочитать файл. Выберите JSON-копию из PPL Дневника.', error: true })
+    } catch (error) {
+      setNotice({ message: error instanceof DiaryDataError ? error.message : 'Не удалось прочитать файл. Выберите JSON-копию из PPL Дневника.', error: true })
       return
     }
 
@@ -438,26 +459,16 @@ export default function App() {
       if (!window.confirm(question)) return
     }
 
-    try {
-      const nextProgram = imported.program ?? program
-      const nextPreferences = imported.preferences ?? preferences
-      const nextSessions = imported.sessions ?? normalizeSessions(null, Date.now())
-      saveDiary(imported.workouts, initial.session, nextProgram, nextPreferences, nextSessions)
-      setPreferences(nextPreferences)
-      setSessions(nextSessions)
-      changeTimer(null)
-      setWorkouts(imported.workouts)
-      setProgram(nextProgram)
-      const nextExercises = exercisesForDay(day, nextProgram[day], nextPreferences)
-      if (exerciseIndex >= nextExercises.length) select(day, nextExercises.length - 1)
-      setNotice({
-        message: imported.program ?
-          'Записи и настройки упражнений загружены.' :
-          `Копия загружена. В файле ${imported.workouts.length} подходов.`
-      })
-    } catch {
-      setNotice({ message: 'Браузер не сохранил копию. Проверьте доступ к локальному хранилищу.', error: true })
-    }
+    const latest = await commit({ type: 'import', backup: imported })
+    if (!latest) return
+    changeTimer(null)
+    const nextExercises = exercisesForDay(day, latest.program[day], latest.preferences)
+    if (exerciseIndex >= nextExercises.length) select(day, nextExercises.length - 1)
+    setNotice({
+      message: imported.program ?
+        'Записи и настройки упражнений загружены.' :
+        `Копия загружена. В файле ${imported.workouts.length} подходов.`
+    })
   }
 
   return (
@@ -543,9 +554,9 @@ export default function App() {
             isLast={exerciseIndex === exercises.length - 1}
             index={exerciseIndex}
             total={exercises.length}
-            onAdd={set => commit([set, ...workouts])}
-            onDelete={id => commit(workouts.filter(set => set.id !== id))}
-            onEdit={(id, patch) => commit(workouts.map(set => set.id === id ? { ...set, ...patch } : set))}
+            onAdd={set => commit({ type: 'add', set })}
+            onDelete={id => commit({ type: 'delete', id })}
+            onEdit={(original, patch) => commit({ type: 'edit', id: original.id, original, patch })}
             onSettings={() => { setSettingsError(''); setEditor('settings') }}
             step={preferences.step}
             endTime={endTime}
@@ -558,10 +569,11 @@ export default function App() {
         </div>
       </main>
       {editor === 'settings' && (
-        <ExerciseSettings error={settingsError} exercise={exercise} index={exerciseIndex} count={exercises.length} onMove={moveExercise} onSubmit={configureExercise} onClose={() => setEditor(null)} />
+        <ExerciseSettings key={exercise.name} error={settingsError} exercise={exercise} index={exerciseIndex} count={exercises.length} onMove={moveExercise} onSubmit={configureExercise} onClose={() => setEditor(null)} />
       )}
-      {editor && editor !== 'settings' && (
+      {(editor === 'add' || (editor === 'variants' && base)) && (
         <ProgramEditor
+          key={base?.name ?? day}
           day={day}
           base={base}
           current={exercise.name}

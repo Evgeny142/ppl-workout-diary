@@ -61,9 +61,19 @@ function isSet(set) {
   )
 }
 
-export function parseBackup(value) {
+export class DiaryDataError extends Error {
+  constructor(message, raw) {
+    super(message)
+    this.raw = raw
+  }
+}
+
+export function parseBackup(value, { recovery = false } = {}) {
   const data = JSON.parse(value)
   if (Array.isArray(data)) return { workouts: validateWorkouts(data, true), program: null }
+  if (recovery && data && !Object.hasOwn(data, 'version') && Array.isArray(data.workouts)) {
+    return normalizeStoredDiary(data)
+  }
   if (data?.version !== 2 && data?.version !== 3) throw new Error('Unsupported backup format')
   return {
     workouts: validateWorkouts(data.workouts, true),
@@ -80,46 +90,53 @@ function validateWorkouts(data, strict = false) {
   if (strict && data.some(set => Number(set.weight) < 0 || !Number.isInteger(Number(set.reps)) || Number(set.reps) < 1)) {
     throw new Error('Invalid set values')
   }
+  const ids = new Set(data.map(set => String(set.id)))
+  if (ids.size !== data.length) throw new DiaryDataError('В дневнике повторяются идентификаторы подходов.')
   return data.map(({ id, day, exercise, date, weight, reps, session, timestamp }) =>
-    ({ id, day, exercise, date, weight, reps, session: session == null ? null : Number(session),
+    ({ id: String(id), day, exercise, date, weight, reps, session: session == null ? null : Number(session),
       ...(Number.isFinite(timestamp) && timestamp > 0 ? { timestamp } : {}) }))
 }
 
-export function readDiary() {
-  const diary = { workouts: [], session: Date.now(), program: {}, selection: null, issue: '' }
-
-  try {
-    const saved = localStorage.getItem(DIARY_KEY)
-    if (saved) {
-      const { session, workouts, program, preferences, sessions } = JSON.parse(saved)
-      if (Number.isFinite(session) && session > 0) diary.session = session
-      diary.workouts = validateWorkouts(workouts)
-      if (program !== undefined) diary.program = validateProgram(program)
-      diary.preferences = normalizePreferences(preferences)
-      diary.sessions = normalizeSessions(sessions, diary.session)
-    } else {
-      const savedSession = Number(localStorage.getItem(SESSION_KEY))
-      if (Number.isFinite(savedSession) && savedSession > 0) diary.session = savedSession
-      const savedWorkouts = localStorage.getItem(WORKOUTS_KEY)
-      if (savedWorkouts) diary.workouts = validateWorkouts(JSON.parse(savedWorkouts))
-    }
-  } catch {
-    diary.issue = 'Не удалось прочитать записи из хранилища браузера.'
+export function diaryFromBackup(backup, previous = {}) {
+  const session = previous.session ?? Date.now()
+  return {
+    session,
+    workouts: backup.workouts,
+    program: backup.program ?? previous.program ?? {},
+    preferences: backup.preferences ?? previous.preferences ?? normalizePreferences(),
+    sessions: backup.sessions ?? normalizeSessions(null, Date.now())
   }
-
-  try {
-    diary.selection = JSON.parse(localStorage.getItem(SELECTION_KEY))
-  } catch {
-    // The program can open at its first exercise if the saved selection is unavailable.
-  }
-
-  diary.preferences ??= normalizePreferences()
-  diary.sessions ??= normalizeSessions(null, diary.session)
-  return diary
 }
 
-export function saveDiary(workouts, session, program, preferences, sessions) {
-  localStorage.setItem(DIARY_KEY, JSON.stringify({ workouts, session, program, preferences, sessions }))
+export function normalizeStoredDiary(data) {
+  const session = Number.isFinite(data.session) && data.session > 0 ? data.session : Date.now()
+  return {
+    session,
+    workouts: validateWorkouts(data.workouts),
+    program: data.program === undefined ? {} : validateProgram(data.program),
+    preferences: normalizePreferences(data.preferences),
+    sessions: normalizeSessions(data.sessions, session)
+  }
+}
+
+export const recoveryMessage = 'Не удалось прочитать дневник. Скачайте исходные данные для восстановления или загрузите исправную JSON-копию.'
+
+export function readLegacyDiary() {
+  const saved = localStorage.getItem(DIARY_KEY)
+  const raw = saved ?? localStorage.getItem(WORKOUTS_KEY)
+  const savedSession = saved === null ? Number(localStorage.getItem(SESSION_KEY)) : null
+  try {
+    const data = saved !== null ? JSON.parse(saved) : { session: savedSession, workouts: raw === null ? [] : JSON.parse(raw) }
+    return normalizeStoredDiary(data)
+  } catch {
+    throw new DiaryDataError(recoveryMessage, raw)
+  }
+}
+
+export function readSelection() {
+  try {
+    return JSON.parse(localStorage.getItem(SELECTION_KEY))
+  } catch { return null }
 }
 
 export function saveSelection(selection) {
@@ -132,11 +149,15 @@ export function saveSelection(selection) {
 
 export function downloadBackup(workouts, program, preferences, sessions) {
   const data = { version: 3, workouts, program, preferences, sessions }
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+  downloadJson(JSON.stringify(data, null, 2), `ppl-backup-${new Date().toISOString().slice(0, 10)}.json`)
+}
+
+export function downloadJson(text, filename) {
+  const blob = new Blob([text], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = `ppl-backup-${new Date().toISOString().slice(0, 10)}.json`
+  link.download = filename
   link.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

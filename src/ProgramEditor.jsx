@@ -18,7 +18,7 @@ export default function ProgramEditor({ day, base, current, variants, onAdd, onP
     }
   }, [])
 
-  function add(event) {
+  async function add(event) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
     const name = fields.get('name').trim()
@@ -28,7 +28,7 @@ export default function ProgramEditor({ day, base, current, variants, onAdd, onP
       return
     }
 
-    setError(onAdd({
+    setError(await onAdd({
       name,
       sets: Number(fields.get('sets')),
       reps,
@@ -90,7 +90,7 @@ export default function ProgramEditor({ day, base, current, variants, onAdd, onP
                   type="button"
                   className="button secondary variant-option"
                   aria-pressed={exercise.name === current}
-                  onClick={() => setError(onPick(exercise.name === base.name ? null : exercise.name))}
+                  onClick={async () => setError(await onPick(exercise.name === base.name ? null : exercise.name))}
                 >
                   <span>{exercise.name}</span>
                   <span>{exercise.name === base.name ? 'Базовое' : 'Альтернатива'}</span>
