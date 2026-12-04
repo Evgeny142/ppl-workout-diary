@@ -63,16 +63,19 @@ function RestTimer({ exercise, endTime, setEndTime }) {
   const clock = [Math.floor(left / 60), left % 60].map(value => String(value).padStart(2, '0')).join(':')
 
   return (
-    <section className={`inline-timer ${elapsed ? 'elapsed' : ''}`} aria-label="Таймер отдыха">
+    <section className={`inline-timer ${running ? 'running' : 'compact'}`} aria-label="Таймер отдыха">
       <div className="timer-top">
-        <div className="timer-label"><UiIcon name="timer" /><div><h3>Отдых</h3><span className="timer-caption" role="status">{elapsed ? 'Время вышло' : running ? 'Идёт отсчёт' : 'Готов к запуску'}</span></div></div>
-        <span className="timer-clock" role="timer">{clock}</span>
+        <div className="timer-label">
+          <UiIcon name="timer" />
+          <span role="status">{elapsed ? 'Отдых окончен' : running ? 'Отдых' : `Отдых · ${exercise.rest}`}</span>
+        </div>
+        {running && <span className="timer-clock" role="timer">{clock}</span>}
       </div>
-      <div className="timer-track" aria-hidden="true"><span style={{ width: `${Math.min(100, left / exercise.restMax * 100)}%` }} /></div>
+      {running && <div className="timer-track" aria-hidden="true"><span style={{ width: `${Math.min(100, left / exercise.restMax * 100)}%` }} /></div>}
       <div className="timer-controls">
-        <button type="button" className="button subtle" disabled={!running} onClick={() => setEndTime(Math.max(Date.now(), endTime - 15000))}>−15 сек</button>
-        <button type="button" className="button secondary timer-button" onClick={toggle}>{running ? 'Стоп' : 'Начать'}</button>
-        <button type="button" className="button subtle" disabled={!running} onClick={() => setEndTime(endTime + 15000)}>+15 сек</button>
+        {running && <button type="button" className="button subtle" onClick={() => setEndTime(Math.max(Date.now(), endTime - 15000))}>−15 сек</button>}
+        <button type="button" className="button secondary" onClick={toggle}>{running ? 'Стоп' : elapsed ? 'Повторить' : 'Начать'}</button>
+        {running && <button type="button" className="button subtle" onClick={() => setEndTime(endTime + 15000)}>+15 сек</button>}
       </div>
     </section>
   )
@@ -89,7 +92,8 @@ function groupHistory(sets) {
 }
 
 function SetLog({ current, previous, onDelete, onEdit }) {
-  const [showHistory, setShowHistory] = useState(false)
+  const [historySelected, setHistorySelected] = useState(true)
+  const showHistory = previous.length > 0 && (historySelected || !current.length)
   const [visible, setVisible] = useState(8)
   const [editing, setEditing] = useState(null)
   const groups = showHistory ? groupHistory(previous) : [current]
@@ -102,14 +106,17 @@ function SetLog({ current, previous, onDelete, onEdit }) {
     if (await onEdit(editing, { weight: String(weight), reps: String(reps) })) setEditing(null)
   }
   return (
-    <section className="card log-card">
-      <div className="log-head">
-        <h3>Журнал подходов</h3>
+    <details className="set-journal">
+      <summary>
+        <span><span className="sr-only">Журнал подходов. </span>{previous.length ? 'В прошлый раз' : 'Последний подход'} · <SetResult set={previous[0] ?? current[0]} /></span>
+        <i className="disclosure-arrow" aria-hidden="true" />
+      </summary>
+      {current.length > 0 && previous.length > 0 && (
         <div className="log-tabs" role="group" aria-label="Период журнала">
-          {[false, true].map(value => <button key={String(value)} type="button" aria-pressed={showHistory === value} onClick={() => { setShowHistory(value); setVisible(8); setEditing(null) }}>{value ? 'История' : 'Сейчас'}</button>)}
+          {[false, true].map(value => <button key={String(value)} type="button" aria-pressed={showHistory === value} onClick={() => { setHistorySelected(value); setVisible(8); setEditing(null) }}>{value ? 'История' : 'Сейчас'}</button>)}
         </div>
-      </div>
-      {groups.some(group => group.length) ? groups.slice(0, showHistory ? visible : 1).map(group => (
+      )}
+      {groups.slice(0, showHistory ? visible : 1).map(group => (
         <div key={group[0].id}>
           {showHistory && <h4 className="history-date">{group[0].date}</h4>}
           <ul className="set-list">
@@ -137,18 +144,17 @@ function SetLog({ current, previous, onDelete, onEdit }) {
             ))}
           </ul>
         </div>
-      )) : <p className="log-empty">{showHistory ? 'Прошлых подходов пока нет.' : 'Записанные подходы появятся здесь.'}</p>}
+      ))}
       {(showHistory ? groups.length : current.length) > visible && <button type="button" className="button subtle show-more" onClick={() => setVisible(visible + 8)}>Показать ещё</button>}
-    </section>
+    </details>
   )
 }
 
-function ExerciseDesk({ exercise, day, workouts, session, isLast, index, total, onAdd, onDelete, onEdit, onPrevious, onNext, onVariants, onRemove, onSettings, step, endTime, setEndTime }) {
+function ExerciseDesk({ exercise, day, workouts, session, nextLabel, onAdd, onDelete, onEdit, onPrevious, onNext, onVariants, onRemove, onSettings, step, endTime, setEndTime }) {
   const sets = workouts.filter(set => set.day === day && set.exercise === exercise.name)
   const current = sets.filter(set => set.session === session)
   const previous = sets.filter(set => set.session !== session)
   const last = current[0] ?? previous[0]
-  const previousSession = groupHistory(previous)[0] ?? []
   const [weight, setWeight] = useState(last?.weight ?? '')
   const [reps, setReps] = useState(last?.reps ?? '')
   const count = targetSets(exercise)
@@ -178,12 +184,10 @@ function ExerciseDesk({ exercise, day, workouts, session, isLast, index, total, 
   }
 
   return (
-    <div className="desk desk-compact">
-      <section className="card work-card">
-        <div className="exercise-title">
+    <section className="card work-card">
+      <div className="exercise-title">
         <div className="exercise-title-row">
           <div className="exercise-name">
-            <p className="eyebrow">Упражнение {index + 1} из {total}</p>
             <h2>{exercise.name}</h2>
             {exercise.base && exercise.base !== exercise.name && <p className="exercise-alternative">Вариант для «{exercise.base}»</p>}
           </div>
@@ -199,60 +203,43 @@ function ExerciseDesk({ exercise, day, workouts, session, isLast, index, total, 
             </div>
           </details>
         </div>
-        <div className="exercise-target">
-          <span><b>{exercise.target}</b> · подходы × повторения</span>
-          <span><UiIcon name="timer" /> <b>{exercise.rest}</b></span>
+        {sets.length > 0 && <SetLog current={current} previous={previous} onDelete={onDelete} onEdit={onEdit} />}
+      </div>
+      <section className="entry-card">
+        <div className="entry-heading">
+          <h3 aria-live="polite">{canAdvance ? `Записано подходов: ${current.length}` : `Подход ${current.length + 1} из ${count}`}</h3>
+          <span>{exercise.target.split(' × ')[1]} повт.</span>
         </div>
-        </div>
-          <section className="entry-card">
-            <div className="entry-heading">
-              <h3>Записать подход</h3>
-              <span className={canAdvance ? 'complete' : ''} aria-live="polite">{current.length} / {count}</span>
+        <form onSubmit={addSet}>
+          <div className="field-grid">
+            <label htmlFor="weight">
+              Вес, кг
+              <input id="weight" type="number" inputMode="decimal" min="0" step="0.01" required placeholder="0" value={weight} onChange={(event) => setWeight(event.target.value)} />
+            </label>
+            <label htmlFor="reps">
+              Повторения
+              <input id="reps" type="number" inputMode="numeric" min="1" step="1" required placeholder="0" value={reps} onChange={(event) => setReps(event.target.value)} />
+            </label>
+          </div>
+          <div className="quick-controls">
+            <div className="weight-buttons" role="group" aria-label="Коррекция веса">
+              <button className="button subtle" type="button" onClick={() => adjustWeight(-step)}>−{numberFormat.format(step)}</button>
+              <button className="button subtle" type="button" onClick={() => adjustWeight(step)}>+{numberFormat.format(step)}</button>
             </div>
-            <div className="set-progress" aria-hidden="true">
-              {Array.from({ length: count }, (_, index) =>
-                <span key={index} className={index < current.length ? 'filled' : ''} />)}
+            <div className="weight-buttons" role="group" aria-label="Коррекция повторений">
+              <button className="button subtle" type="button" aria-label="Уменьшить повторения" onClick={() => setReps(Math.max(1, (Number(reps) || 1) - 1))}>−1</button>
+              <button className="button subtle" type="button" aria-label="Увеличить повторения" onClick={() => setReps((Number(reps) || 0) + 1)}>+1</button>
             </div>
-            <form onSubmit={addSet}>
-              <div className="field-grid">
-                <label htmlFor="weight">
-                  Вес, кг
-                  <input id="weight" type="number" inputMode="decimal" min="0" step="0.01" required placeholder="0" value={weight} onChange={(event) => setWeight(event.target.value)} />
-                </label>
-                <label htmlFor="reps">
-                  Повторения
-                  <input id="reps" type="number" inputMode="numeric" min="1" step="1" required placeholder="0" value={reps} onChange={(event) => setReps(event.target.value)} />
-                </label>
-              </div>
-              <div className="quick-controls">
-                <div className="weight-buttons" role="group" aria-label="Коррекция веса">
-                  <button className="button subtle" type="button" onClick={() => adjustWeight(-step)}>−{numberFormat.format(step)}</button>
-                  <button className="button subtle" type="button" onClick={() => adjustWeight(step)}>+{numberFormat.format(step)}</button>
-                </div>
-                <div className="weight-buttons" role="group" aria-label="Коррекция повторений">
-                  <button className="button subtle" type="button" aria-label="Уменьшить повторения" onClick={() => setReps(Math.max(1, (Number(reps) || 1) - 1))}>−1</button>
-                  <button className="button subtle" type="button" aria-label="Увеличить повторения" onClick={() => setReps((Number(reps) || 0) + 1)}>+1</button>
-                </div>
-              </div>
-              <button className="button primary add-button" type="submit"><span aria-hidden="true">+</span> Записать подход</button>
-            </form>
-            <RestTimer exercise={exercise} endTime={endTime} setEndTime={setEndTime} />
-            <div className="exercise-navigation">
-              {onPrevious && <button type="button" className="button secondary previous-button" onClick={onPrevious} aria-label="Предыдущее упражнение"><UiIcon name="left" /></button>}
-              <button type="button" className="button secondary next-button" disabled={!canAdvance} onClick={() => onNext(Date.now())}>{isLast ? 'Завершить тренировку' : 'Следующее упражнение'}<UiIcon name="right" /></button>
-            </div>
-          </section>
-        </section>
-        <aside className="workout-results">
-          <section className="card previous-card">
-            <h3>Прошлая тренировка</h3>
-            {previousSession.length ? (
-              <><p>{previousSession[0].date}</p><ol className="previous-sets">{[...previousSession].reverse().map((set, index) => <li key={set.id}><span>{index + 1}.</span><SetResult set={set} /></li>)}</ol></>
-            ) : <p>Здесь будет результат прошлой тренировки.</p>}
-          </section>
-          <SetLog current={current} previous={previous} onDelete={onDelete} onEdit={onEdit} />
-        </aside>
-    </div>
+          </div>
+          <button className="button primary add-button" type="submit"><span aria-hidden="true">+</span> Записать подход</button>
+        </form>
+        <RestTimer exercise={exercise} endTime={endTime} setEndTime={setEndTime} />
+        {(onPrevious || canAdvance) && <div className="exercise-navigation">
+          {onPrevious && <button type="button" className="button secondary previous-button" onClick={onPrevious} aria-label="Предыдущее упражнение"><UiIcon name="left" /></button>}
+          {canAdvance && <button type="button" className="button secondary next-button" onClick={() => onNext(Date.now())}>{nextLabel}<UiIcon name="right" /></button>}
+        </div>}
+      </section>
+    </section>
   )
 }
 
@@ -427,7 +414,6 @@ export default function App({ initial }) {
     const missing = completed.findIndex(value => !value)
     if (missing !== -1) {
       select(day, missing)
-      setNotice({ message: 'Сначала закончи оставшиеся упражнения.', error: true })
       return
     }
     const nextDay = dayNames[(dayNames.indexOf(day) + 1) % dayNames.length]
@@ -511,20 +497,15 @@ export default function App({ initial }) {
           ))}
         </nav>
 
-        <section className="workout-progress" aria-label="Прогресс тренировки">
-          <div className="progress-caption"><span>Прогресс тренировки</span><strong>{completed.filter(Boolean).length} / {exercises.length}</strong></div>
-          <div className="workout-progress-track" aria-hidden="true">{completed.map((done, index) => <span key={index} className={done ? 'done' : ''} />)}</div>
-        </section>
         {notice && <p className={`notice page-notice ${notice.error ? 'error' : ''}`} role="status">{notice.message}</p>}
         <div className="workout-layout">
           <aside className="workout-sidebar">
             <nav className={`card program-card ${listOpen ? 'is-open' : ''}`} aria-label="Упражнения">
               <div className="program-head">
-                <h2>Упражнения</h2>
-                <span>{exercises.length}</span>
+                <h2>Упражнение {exerciseIndex + 1} из {exercises.length}</h2>
               </div>
               <button type="button" className="mobile-program-heading" aria-expanded={listOpen} aria-controls="program-content" onClick={() => setListOpen(open => !open)}>
-                <span>Упражнения</span><span>{exerciseIndex + 1} / {exercises.length}<i aria-hidden="true" /></span>
+                <span>Упражнение {exerciseIndex + 1} из {exercises.length}</span><i className="disclosure-arrow" aria-hidden="true" />
               </button>
               <div className="program-content" id="program-content">
               <ol className="exercise-list">
@@ -551,9 +532,8 @@ export default function App({ initial }) {
             day={day}
             session={session}
             workouts={workouts}
-            isLast={exerciseIndex === exercises.length - 1}
-            index={exerciseIndex}
-            total={exercises.length}
+            nextLabel={exerciseIndex < exercises.length - 1 ? 'Следующее упражнение' :
+              completed.every(Boolean) ? 'Завершить тренировку' : 'К пропущенному упражнению'}
             onAdd={set => commit({ type: 'add', set })}
             onDelete={id => commit({ type: 'delete', id })}
             onEdit={(original, patch) => commit({ type: 'edit', id: original.id, original, patch })}
